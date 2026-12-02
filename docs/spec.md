@@ -121,3 +121,29 @@ Nhóm xây API ví điểm cho app mobile của KDN Coffee. Chỉ có API, dữ 
 ## M4 – Sửa tay (không có quy tắc nghiệp vụ mới)
 
 M4 là thay đổi nhỏ do người sửa tay, xem `m4-sua-tay.md`. Endpoint `GET /stats/happy-hour?at=...` trả khung giờ vàng: 14:00–15:59 giờ VN, thứ Hai đến thứ Sáu.
+
+## M5 – Điểm sắp hết hạn, tháng sinh nhật, danh mục quà
+
+Các quy tắc M5 do nhóm tự bổ sung (đề chỉ ghi ngắn). Mã lỗi mới (`INVALID_DAYS`, `INVALID_BIRTHDAY`, `INVALID_GIFT`, `OUT_OF_STOCK`) định nghĩa trong code, không thêm vào `contracts/api.ts`.
+
+### R17. Điểm sắp hết hạn
+
+- `GET /customers/:id/expiring?at=<ISO>&days=30` → `200 { "lots": [{ "points": number, "expiresAt": "<ISO +07:00>" }] }`.
+- Gồm các lô còn `points > 0`, còn hạn tại `at` và có `at < hạn <= at + days × 24h`. Mỗi lô một phần tử, sắp theo `expiresAt` tăng dần.
+- `days` mặc định 30; phải là số nguyên từ 1 đến 365, sai → `400 { "error": "INVALID_DAYS" }`.
+- Thứ tự kiểm: `INVALID_AT` → `INVALID_DAYS`.
+
+### R18. Tháng sinh nhật nhân đôi
+
+- Khai ngày sinh: `PUT /customers/:id/birthday`, body `{ "birthday": "YYYY-MM-DD" }` → `200 { "birthday": "YYYY-MM-DD" }`. Ngày không tồn tại hoặc sai định dạng → `400 { "error": "INVALID_BIRTHDAY" }`. Khai lại thì ghi đè.
+- Giao dịch tích điểm có tháng (giờ VN) của `at` trùng tháng sinh thì được thưởng thêm = số điểm đã tính ở R3 (tức nhân ×2 sau hệ số hạng): `earned = tierPoints + bonus`, `bonus = min(tierPoints, 500 − bonus đã nhận trong năm)`.
+- "Năm" là năm dương lịch theo giờ VN của `at`. Tổng `bonus` mỗi năm tối đa 500; hết hạn mức thì `bonus = 0`.
+- Áp dụng cho mọi đường tích điểm (kể cả webhook R10). Không ảnh hưởng chi tiêu xét hạng (R2). Khách chưa khai ngày sinh thì không có thưởng.
+
+### R19. Danh mục quà có tồn kho
+
+- Danh mục seed sẵn trong mã nguồn, mỗi `createApp()` có tồn kho riêng. `GET /gifts` → `200 { "gifts": [{ "id", "points", "stock" }] }`.
+- `POST /customers/:id/redeem-gift`, body `{ "giftId": string, "at": string }` → `200 { "giftId", "pointsSpent", "balance", "stock" }`. Mỗi lần đổi 1 quà, trừ điểm theo FIFO (R5), giảm tồn kho 1.
+- Không áp dụng R6 (giá quà không cần bội số 50).
+- `giftId` thiếu hoặc không có trong danh mục → `400 INVALID_GIFT`. Hết hàng (`stock = 0`) → `400 OUT_OF_STOCK`, không trừ điểm. Không đủ điểm còn hạn → `400 INSUFFICIENT_POINTS`, không đổi tồn kho.
+- Thứ tự kiểm: `INVALID_AT` → `INVALID_GIFT` → `OUT_OF_STOCK` → `INSUFFICIENT_POINTS`.
