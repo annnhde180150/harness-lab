@@ -37,6 +37,37 @@ export function parseAt(value: unknown): number | null {
   return Date.UTC(year, month - 1, day, hour, minute, second, ms) - offsetMs
 }
 
+export { DAY_MS }
+
+/** Chỉ số ngày (kể từ epoch) theo giờ VN của at. */
+export function vnDayIndex(at: number): number {
+  return Math.floor((at + VN_OFFSET_MS) / DAY_MS)
+}
+
+/** Năm và tháng (1–12) theo giờ VN của thời điểm `at`. */
+export function vnYearMonth(at: number): { year: number; month: number } {
+  const d = new Date(at + VN_OFFSET_MS)
+  return { year: d.getUTCFullYear(), month: d.getUTCMonth() + 1 }
+}
+
+/** Định dạng epoch ms thành ISO 8601 giờ VN (+07:00). */
+export function formatVn(at: number): string {
+  return `${new Date(at + VN_OFFSET_MS).toISOString().slice(0, 19)}+07:00`
+}
+
+/** Parse `YYYY-MM-DD` hợp lệ, trả về tháng (1–12) hoặc null (R18). */
+export function parseBirthdayMonth(value: unknown): number | null {
+  if (typeof value !== 'string') return null
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
+  if (!m) return null
+  const [year, month, day] = [Number(m[1]), Number(m[2]), Number(m[3])]
+  const probe = new Date(Date.UTC(year, month - 1, day))
+  if (probe.getUTCFullYear() !== year || probe.getUTCMonth() !== month - 1 || probe.getUTCDate() !== day) {
+    return null
+  }
+  return month
+}
+
 /** Hạn (epoch ms) của điểm/chi tiêu phát sinh lúc `at`: 00:00:00 giờ VN của ngày D + 365 (R4). */
 export function expiryOf(at: number): number {
   const dayIndex = Math.floor((at + VN_OFFSET_MS) / DAY_MS)

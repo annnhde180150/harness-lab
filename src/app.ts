@@ -2,8 +2,10 @@ import express from 'express'
 import { type ErrorResponse, PARTNER_SIGNATURE_HEADER } from '../contracts/api'
 import { type OrderStore, processPartnerOrder } from './partner/order'
 import { verifySignature } from './partner/signature'
-import { parseAt } from './wallet/time'
-import { balanceAt, earn, isValidPoints, newAccount, redeem, tierAt, type Account } from './wallet/wallet'
+import { transferPoints } from './transfer/transfer'
+import { redeemGift, seedGifts } from './gifts/gifts'
+import { parseAt, parseBirthdayMonth } from './wallet/time'
+import { balanceAt, earn, expiringLots, isValidPoints, newAccount, redeem, tierAt, type Account } from './wallet/wallet'
 import { statsRouter } from './stats/happy-hour'
 
 export function createApp(): express.Express {
@@ -70,6 +72,50 @@ export function createApp(): express.Express {
     const acc = getAccount(req.params.id)
     res.json({ points: balanceAt(acc, atMs), tier: tierAt(acc, atMs) })
   })
+
+  // R12–R16
+  app.post('/customers/:id/transfer', (req, res) => {
+    const { to, points, at } = req.body ?? {}
+    const atMs = parseAt(at)
+    if (atMs === null) return res.status(400).json({ error: 'INVALID_AT' })
+    const result = transferPoints({ getAccount }, req.params.id, to, points, atMs)
+    if (!result.ok) return res.status(400).json({ error: result.error })
+    res.json(result.body)
+  })
+
+  // R17
+  app.get('/customers/:id/expiring', (req, res) => {
+    const atMs = parseAt(req.query.at)
+    if (atMs === null) return res.status(400).json({ error: 'INVALID_AT' })
+    const raw = req.query.days
+    const days = raw === undefined ? 30 : typeof raw === 'string' && /^\d+$/.test(raw) ? Number(raw) : Number.NaN
+    if (!Number.isInteger(days) || days < 1 || days > 365) return res.status(400).json({ error: 'INVALID_DAYS' })
+    res.json({ lots: expiringLots(getAccount(req.params.id), atMs, days) })
+  })
+
+  // R18
+  app.put('/customers/:id/birthday', (req, res) => {
+    const birthday = req.body?.birthday
+    const month = parseBirthdayMonth(birthday)
+    if (month === null) return res.status(400).json({ error: 'INVALID_BIRTHDAY' })
+    getAccount(req.params.id).birthdayMonth = month
+    res.json({ birthday })
+  })
+
+  // R19
+  const gifts = seedGifts()
+  app.get('/gifts', (_req, res) => {
+    res.json({ gifts: [...gifts.values()].map((g) => ({ id: g.id, points: g.points, stock: g.stock })) })
+  })
+  app.post('/customers/:id/redeem-gift', (req, res) => {
+    const { giftId, at } = req.body ?? {}
+    const atMs = parseAt(at)
+    if (atMs === null) return res.status(400).json({ error: 'INVALID_AT' })
+    const result = redeemGift(gifts, getAccount(req.params.id), giftId, atMs)
+    if (!result.ok) return res.status(400).json({ error: result.error })
+    res.json(result.body)
+  })
+
   app.use(statsRouter)
   return app
 }
