@@ -1,10 +1,12 @@
 import express from 'express'
+import { type ErrorResponse, PARTNER_SIGNATURE_HEADER } from '../contracts/api'
+import { type OrderStore, processPartnerOrder } from './partner/order'
+import { verifySignature } from './partner/signature'
 import { parseAt } from './wallet/time'
 import { balanceAt, earn, isValidPoints, newAccount, redeem, tierAt, type Account } from './wallet/wallet'
 
 export function createApp(): express.Express {
   const app = express()
-  app.use(express.json())
 
   app.get('/health', (_req, res) => {
     res.json({ status: 'ok' })
@@ -19,6 +21,27 @@ export function createApp(): express.Express {
     }
     return acc
   }
+  const orders: OrderStore = { getAccount, processed: new Map() }
+
+  // R9: webhook cần raw body để kiểm chữ ký, nên đăng ký trước express.json().
+  app.post('/webhooks/partner-orders', express.raw({ type: () => true, limit: '1mb' }), (req, res) => {
+    const raw = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0)
+    const signature = req.header(PARTNER_SIGNATURE_HEADER)
+    if (!verifySignature(raw, signature, process.env.PARTNER_WEBHOOK_SECRET)) {
+      return res.status(401).json({ error: 'INVALID_SIGNATURE' } satisfies ErrorResponse)
+    }
+    let payload: unknown
+    try {
+      payload = JSON.parse(raw.toString('utf8'))
+    } catch {
+      payload = undefined
+    }
+    const result = processPartnerOrder(orders, payload)
+    if (!result.ok) return res.status(400).json({ error: result.error } satisfies ErrorResponse)
+    res.json(result.body)
+  })
+
+  app.use(express.json())
 
   app.post('/customers/:id/earn', (req, res) => {
     const { amount, at } = req.body ?? {}
