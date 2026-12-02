@@ -4,6 +4,7 @@ import { type OrderStore, processPartnerOrder } from './partner/order'
 import { verifySignature } from './partner/signature'
 import { parseAt } from './wallet/time'
 import { balanceAt, earn, isValidPoints, newAccount, redeem, tierAt, type Account } from './wallet/wallet'
+import { statsRouter } from './stats/happy-hour'
 
 export function createApp(): express.Express {
   const app = express()
@@ -69,6 +70,6 @@ export function createApp(): express.Express {
     const acc = getAccount(req.params.id)
     res.json({ points: balanceAt(acc, atMs), tier: tierAt(acc, atMs) })
   })
-
+  app.use(statsRouter)
   return app
 }
